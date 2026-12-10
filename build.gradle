@@ -401,6 +401,7 @@ project(':agrona') {
     tasks.register('generatePrimitiveSpecialisations', JavaExec) {
         mainClass.set('org.agrona.generation.SpecialisationGenerator')
         classpath = sourceSets.main.runtimeClasspath
+        inputs.dir('src/main/java/org/agrona/collections').withPathSensitivity(PathSensitivity.RELATIVE)
         outputs.dir generatedDir
     }
 
@@ -414,6 +415,7 @@ project(':agrona') {
 
     byteBuddy {
         adjustment = net.bytebuddy.build.gradle.Adjustment.SELF
+        suffix = 'agrona'
         transformation {
             plugin = org.agrona.build.UnsafeApiBytecodeGenerator.class
         }
@@ -500,7 +502,11 @@ project(':agrona') {
 project(':agrona-benchmarks') {
     apply plugin: 'com.gradleup.shadow'
 
-    compileJava.dependsOn(':agrona:byteBuddy')
+    tasks.matching {
+        it.name in ['compileJava', 'compileTestJava', 'javadoc', 'checkstyleMain', 'checkstyleTest']
+    }.configureEach {
+        dependsOn(':agrona:byteBuddy')
+    }
 
     dependencies {
         implementation libs.jmh.core
@@ -520,7 +526,11 @@ project(':agrona-benchmarks') {
 project(':agrona-concurrency-tests') {
     apply plugin: 'com.gradleup.shadow'
 
-    compileJava.dependsOn(':agrona:byteBuddy')
+    tasks.matching {
+        it.name in ['compileJava', 'compileTestJava', 'javadoc', 'checkstyleMain', 'checkstyleTest']
+    }.configureEach {
+        dependsOn(':agrona:byteBuddy')
+    }
 
     dependencies {
         annotationProcessor libs.jcstress.core
