@@ -46,10 +46,10 @@ public final class HighResolutionTimer
         if (null == THREAD.get())
         {
             final Thread t = new Thread(HighResolutionTimer::run);
+            t.setDaemon(true);
+            t.setName("high-resolution-timer-hack");
             if (THREAD.compareAndSet(null, t))
             {
-                t.setDaemon(true);
-                t.setName("high-resolution-timer-hack");
                 t.start();
             }
         }
@@ -69,14 +69,17 @@ public final class HighResolutionTimer
 
     private static void run()
     {
-        try
+        if (THREAD.get() == Thread.currentThread())
         {
-            Thread.sleep(Long.MAX_VALUE);
-        }
-        catch (final InterruptedException ignore)
-        {
-        }
+            try
+            {
+                Thread.sleep(Long.MAX_VALUE);
+            }
+            catch (final InterruptedException ignore)
+            {
+            }
 
-        THREAD.compareAndSet(Thread.currentThread(), null);
+            THREAD.compareAndSet(Thread.currentThread(), null);
+        }
     }
 }
