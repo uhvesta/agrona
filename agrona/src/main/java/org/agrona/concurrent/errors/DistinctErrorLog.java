@@ -157,13 +157,10 @@ public final class DistinctErrorLog
      */
     public boolean record(final Throwable exception)
     {
-        final long timestampMs;
-        DistinctObservation distinctObservation;
-
-        timestampMs = clock.time();
         synchronized (this)
         {
-            distinctObservation = find(distinctObservations, exception);
+            final long timestampMs = clock.time();
+            DistinctObservation distinctObservation = find(distinctObservations, exception);
 
             if (null == distinctObservation)
             {
@@ -173,11 +170,11 @@ public final class DistinctErrorLog
                     return false;
                 }
             }
-        }
 
-        final int offset = distinctObservation.offset;
-        buffer.getAndAddInt(offset + OBSERVATION_COUNT_OFFSET, 1);
-        buffer.putLongRelease(offset + LAST_OBSERVATION_TIMESTAMP_OFFSET, timestampMs);
+            final int offset = distinctObservation.offset;
+            buffer.getAndAddInt(offset + OBSERVATION_COUNT_OFFSET, 1);
+            buffer.putLongRelease(offset + LAST_OBSERVATION_TIMESTAMP_OFFSET, timestampMs);
+        }
 
         return true;
     }
