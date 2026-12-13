@@ -17,6 +17,9 @@ package org.agrona.concurrent;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.*;
@@ -160,5 +163,117 @@ class DynamicCompositeAgentTest
         invoker.invoke();
 
         assertTrue(compositeAgent.tryRemove(mockAgentTwo));
+    }
+
+    @Test
+    void hasAddAgentCompletedShouldOnlyReturnTrueAfterOnStartCompletes() throws Exception
+    {
+        final AtomicBoolean started = new AtomicBoolean(false);
+        final Agent dynamicAgent = new Agent()
+        {
+            @Override
+            public void onStart()
+            {
+                started.set(true);
+            }
+
+            @Override
+            public int doWork()
+            {
+                return 0;
+            }
+
+            @Override
+            public String roleName()
+            {
+                return "dynamic-add";
+            }
+        };
+
+        final DynamicCompositeAgent compositeAgent = new DynamicCompositeAgent(ROLE_NAME);
+        compositeAgent.onStart();
+        assertTrue(compositeAgent.tryAdd(dynamicAgent));
+
+        final CountDownLatch start = new CountDownLatch(1);
+        final Thread dutyCycle = new Thread(() ->
+        {
+            try
+            {
+                start.await();
+                compositeAgent.doWork();
+            }
+            catch (final Exception ex)
+            {
+                throw new RuntimeException(ex);
+            }
+        });
+        dutyCycle.start();
+
+        start.countDown();
+        while (!compositeAgent.hasAddAgentCompleted())
+        {
+            Thread.yield();
+        }
+
+        final boolean observedStarted = started.get();
+        dutyCycle.join();
+
+        assertTrue(observedStarted, "hasAddAgentCompleted() returned true before agent.onStart() finished");
+    }
+
+    @Test
+    void hasRemoveAgentCompletedShouldOnlyReturnTrueAfterOnCloseCompletes() throws Exception
+    {
+        final AtomicBoolean closed = new AtomicBoolean(false);
+        final Agent dynamicAgent = new Agent()
+        {
+            @Override
+            public int doWork()
+            {
+                return 0;
+            }
+
+            @Override
+            public void onClose()
+            {
+                closed.set(true);
+            }
+
+            @Override
+            public String roleName()
+            {
+                return "dynamic-remove";
+            }
+        };
+
+        final DynamicCompositeAgent compositeAgent = new DynamicCompositeAgent(ROLE_NAME, dynamicAgent);
+        compositeAgent.onStart();
+        assertTrue(compositeAgent.tryRemove(dynamicAgent));
+
+        final CountDownLatch start = new CountDownLatch(1);
+        final Thread dutyCycle = new Thread(() ->
+        {
+            try
+            {
+                start.await();
+                compositeAgent.doWork();
+            }
+            catch (final Exception ex)
+            {
+                throw new RuntimeException(ex);
+            }
+        });
+        dutyCycle.start();
+
+        start.countDown();
+        while (!compositeAgent.hasRemoveAgentCompleted())
+        {
+            Thread.yield();
+        }
+
+        final boolean observedClosed = closed.get();
+        dutyCycle.join();
+
+        assertTrue(observedClosed, "hasRemoveAgentCompleted() returned true before agent.onClose() finished");
     }
 }
