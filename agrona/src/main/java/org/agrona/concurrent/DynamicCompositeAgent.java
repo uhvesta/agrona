@@ -300,32 +300,36 @@ public class DynamicCompositeAgent implements Agent
 
     private void add(final Agent agent)
     {
-        addAgent.setRelease(null);
-
         try
-        {
-            agent.onStart();
-        }
-        catch (final Exception ex)
         {
             try
             {
-                agent.onClose();
+                agent.onStart();
             }
-            catch (final Exception se)
+            catch (final Exception ex)
             {
-                ex.addSuppressed(se);
+                try
+                {
+                    agent.onClose();
+                }
+                catch (final Exception se)
+                {
+                    ex.addSuppressed(se);
+                }
+
+                throw ex;
             }
 
-            throw ex;
+            agents = ArrayUtil.add(agents, agent);
         }
-
-        agents = ArrayUtil.add(agents, agent);
+        finally
+        {
+            addAgent.setRelease(null);
+        }
     }
 
     private void remove(final Agent agent)
     {
-        removeAgent.setRelease(null);
         final Agent[] newAgents = ArrayUtil.remove(agents, agent);
 
         try
@@ -338,6 +342,7 @@ public class DynamicCompositeAgent implements Agent
         finally
         {
             agents = newAgents;
+            removeAgent.setRelease(null);
         }
     }
 }
