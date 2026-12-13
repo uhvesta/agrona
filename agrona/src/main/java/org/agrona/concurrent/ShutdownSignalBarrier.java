@@ -16,8 +16,8 @@
 package org.agrona.concurrent;
 
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.Objects;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -92,7 +92,7 @@ public final class ShutdownSignalBarrier implements AutoCloseable
     }
 
     private static final SignalHandler NO_OP_SIGNAL_HANDLER = () -> {};
-    private static final CopyOnWriteArrayList<ShutdownSignalBarrier> BARRIERS = new CopyOnWriteArrayList<>();
+    private static final ArrayList<ShutdownSignalBarrier> BARRIERS = new ArrayList<>();
     private static final Thread SIGNAL_ALL_SHUTDOWN_HOOK = new Thread(() ->
     {
         final Object[] barriers = signalAndClearAll();
@@ -126,7 +126,10 @@ public final class ShutdownSignalBarrier implements AutoCloseable
     public ShutdownSignalBarrier(final SignalHandler signalHandler)
     {
         this.signalHandler = Objects.requireNonNull(signalHandler);
-        BARRIERS.add(this);
+        synchronized (BARRIERS)
+        {
+            BARRIERS.add(this);
+        }
     }
 
     /**
@@ -136,7 +139,10 @@ public final class ShutdownSignalBarrier implements AutoCloseable
     {
         if (signaled.compareAndSet(false, true))
         {
-            BARRIERS.remove(this);
+            synchronized (BARRIERS)
+            {
+                BARRIERS.remove(this);
+            }
             waitLatch.countDown();
             signalHandler.onSignal();
         }
@@ -155,7 +161,10 @@ public final class ShutdownSignalBarrier implements AutoCloseable
      */
     public void remove()
     {
-        BARRIERS.remove(this);
+        synchronized (BARRIERS)
+        {
+            BARRIERS.remove(this);
+        }
     }
 
     /**
@@ -211,8 +220,12 @@ public final class ShutdownSignalBarrier implements AutoCloseable
 
     private static Object[] signalAndClearAll()
     {
-        final Object[] barriers = BARRIERS.toArray();
-        BARRIERS.clear();
+        final Object[] barriers;
+        synchronized (BARRIERS)
+        {
+            barriers = BARRIERS.toArray();
+            BARRIERS.clear();
+        }
 
         RuntimeException exception = null;
         for (final Object barrier : barriers)

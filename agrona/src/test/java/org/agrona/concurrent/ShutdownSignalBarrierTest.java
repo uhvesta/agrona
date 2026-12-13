@@ -280,6 +280,30 @@ class ShutdownSignalBarrierTest
         verifyNoMoreInteractions(out);
     }
 
+    @Test
+    void shouldNotLoseBarrierConstructedConcurrentlyWithSignalAll() throws InterruptedException
+    {
+        try (ShutdownSignalBarrier trigger = new ShutdownSignalBarrier())
+        {
+            final ShutdownSignalBarrier[] created = new ShutdownSignalBarrier[1];
+            final Thread creator = new Thread(() -> created[0] = new ShutdownSignalBarrier());
+            final Thread signaler = new Thread(trigger::signalAll);
+
+            creator.start();
+            signaler.start();
+
+            creator.join();
+            signaler.join();
+
+            try (ShutdownSignalBarrier barrier = created[0])
+            {
+                assertNotNull(barrier);
+                trigger.signalAll();
+                assertTrue(barrier.signaled.get());
+            }
+        }
+    }
+
     public static void main(final String[] args)
     {
         class MyResource implements AutoCloseable
