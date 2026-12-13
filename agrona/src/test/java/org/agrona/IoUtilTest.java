@@ -28,6 +28,9 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -333,5 +336,42 @@ class IoUtilTest
         assertFalse(Files.exists(rootLink, LinkOption.NOFOLLOW_LINKS));
         assertTrue(Files.exists(outsideFile));
         verifyNoInteractions(errorHandler);
+    }
+
+    @Test
+    void ensureDirectoryExistsShouldSucceedWhenCalledConcurrently() throws Exception
+    {
+        final File dir = tempDir.resolve("concurrent-a").resolve("concurrent-b").toFile();
+        final CountDownLatch start = new CountDownLatch(1);
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        final Thread other = new Thread(() ->
+        {
+            try
+            {
+                start.await();
+                IoUtil.ensureDirectoryExists(dir, "concurrent");
+            }
+            catch (final Throwable t)
+            {
+                failure.compareAndSet(null, t);
+            }
+        });
+        other.start();
+
+        start.countDown();
+        try
+        {
+            IoUtil.ensureDirectoryExists(dir, "concurrent");
+        }
+        catch (final Throwable t)
+        {
+            failure.compareAndSet(null, t);
+        }
+
+        other.join();
+
+        assertNull(failure.get(), () -> "Unexpected failure: " + failure.get());
+        assertTrue(dir.isDirectory());
     }
 }
