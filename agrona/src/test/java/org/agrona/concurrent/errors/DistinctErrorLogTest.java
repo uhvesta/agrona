@@ -30,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 
 import java.io.PrintWriter;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static java.nio.ByteBuffer.allocateDirect;
 import static org.agrona.concurrent.errors.DistinctErrorLog.DistinctObservation;
@@ -387,6 +388,37 @@ class DistinctErrorLogTest
         inOrder.verify(buffer).putBytes(eq(offset + ENCODED_ERROR_OFFSET), eq(encodedError));
         inOrder.verify(buffer).putLong(offset + FIRST_OBSERVATION_TIMESTAMP_OFFSET, timestamp);
         inOrder.verify(buffer).putIntRelease(offset + LENGTH_OFFSET, length);
+    }
+
+    @Test
+    void shouldNotRecordOutOfOrderLastObservationTimestampConcurrently() throws InterruptedException
+    {
+        final AtomicLong clockMs = new AtomicLong(0);
+        final DistinctErrorLog concurrentLog = new DistinctErrorLog(DIRECT_BUFFER, clockMs::incrementAndGet);
+
+        final Thread threadOne = new Thread(() -> assertTrue(concurrentLog.record(new TestEvent("concurrent"))));
+        final Thread threadTwo = new Thread(() -> assertTrue(concurrentLog.record(new TestEvent("concurrent"))));
+
+        threadOne.start();
+        threadTwo.start();
+
+        threadOne.join();
+        threadTwo.join();
+
+        final AtomicLong firstTs = new AtomicLong(-1);
+        final AtomicLong lastTs = new AtomicLong(-1);
+        final int errorCount = ErrorLogReader.read(
+            DIRECT_BUFFER,
+            (observationCount, firstObservationTimestamp, lastObservationTimestamp, encodedException) ->
+            {
+                assertEquals(2, observationCount);
+                firstTs.set(firstObservationTimestamp);
+                lastTs.set(lastObservationTimestamp);
+            });
+
+        assertEquals(1, errorCount);
+        assertEquals(1L, firstTs.get());
+        assertEquals(2L, lastTs.get());
     }
 
     static class TestEvent extends RuntimeException
