@@ -291,17 +291,18 @@ project(':agrona-native-lib') {
 
     def zigOverride = providers.gradleProperty('zig.executable')
 
-    def systemZigMatches = providers.provider {
-        try {
-            def stdout = new StringBuilder()
-            def process = ['zig', 'version'].execute()
-            process.waitForProcessOutput(stdout, new StringBuilder())
-            process.exitValue() == 0 && stdout.toString().trim() == zigVersion
+    def systemZigExec = providers.exec {
+        if (isWindows) {
+            commandLine('cmd', '/c', 'zig', 'version')
+        } else {
+            commandLine('sh', '-c', 'zig version')
         }
-        catch (IOException ignore) {
-            false
-        }
+        ignoreExitValue = true
     }
+
+    def systemZigMatches = systemZigExec.result.zip(systemZigExec.standardOutput.asText) { result, stdout ->
+        result.exitValue == 0 && stdout.trim() == zigVersion
+    }.orElse(false)
 
     def zigExecutable = zigOverride
         .orElse(providers.provider { systemZigMatches.get() ? 'zig' : bootstrappedZig.absolutePath })
