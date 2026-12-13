@@ -21,6 +21,7 @@ import org.agrona.concurrent.status.AtomicCounter;
 
 import java.nio.channels.ClosedByInterruptException;
 import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -45,6 +46,8 @@ public class AgentRunner implements Runnable, AutoCloseable
 
     private volatile boolean isRunning = true;
     private volatile boolean isClosed = false;
+    private volatile Thread startedThread;
+    private volatile Thread closingThread;
 
     private final AtomicCounter errorCounter;
     private final ErrorHandler errorHandler;
@@ -52,6 +55,7 @@ public class AgentRunner implements Runnable, AutoCloseable
     private final Agent agent;
     private final int threadAffinity;
     private final AtomicReference<Thread> thread = new AtomicReference<>();
+    private final CountDownLatch closeLatch = new CountDownLatch(1);
 
     /**
      * Create an agent runner and initialise it.
@@ -178,8 +182,10 @@ public class AgentRunner implements Runnable, AutoCloseable
     @Override
     public void run()
     {
-        if (thread.compareAndSet(null, Thread.currentThread()))
+        final Thread currentThread = Thread.currentThread();
+        if (thread.compareAndSet(null, currentThread))
         {
+            startedThread = currentThread;
             try
             {
                 agent.onStart();
@@ -265,6 +271,7 @@ public class AgentRunner implements Runnable, AutoCloseable
         final Thread thread = this.thread.getAndSet(TOMBSTONE);
         if (null == thread)
         {
+            closingThread = Thread.currentThread();
             try
             {
                 agent.onClose();
@@ -280,6 +287,7 @@ public class AgentRunner implements Runnable, AutoCloseable
             finally
             {
                 isClosed = true;
+                closeLatch.countDown();
             }
         }
         else if (TOMBSTONE != thread)
@@ -316,10 +324,46 @@ public class AgentRunner implements Runnable, AutoCloseable
             }
             finally
             {
+                closeLatch.countDown();
                 if (wasInterrupted)
                 {
                     Thread.currentThread().interrupt();
                 }
+            }
+        }
+        else
+        {
+            final Thread currentThread = Thread.currentThread();
+            if (currentThread != startedThread && currentThread != closingThread)
+            {
+                awaitCloseLatch();
+            }
+        }
+    }
+
+    private void awaitCloseLatch()
+    {
+        boolean wasInterrupted = false;
+        try
+        {
+            while (true)
+            {
+                try
+                {
+                    closeLatch.await();
+                    return;
+                }
+                catch (final InterruptedException ignore)
+                {
+                    wasInterrupted = true;
+                }
+            }
+        }
+        finally
+        {
+            if (wasInterrupted)
+            {
+                Thread.currentThread().interrupt();
             }
         }
     }
