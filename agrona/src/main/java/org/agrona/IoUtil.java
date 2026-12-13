@@ -188,7 +188,7 @@ public final class IoUtil
     {
         if (!directory.exists())
         {
-            if (!directory.mkdirs())
+            if (!directory.mkdirs() && !directory.isDirectory())
             {
                 throw new IllegalArgumentException("could not create " + descriptionLabel + " directory: " + directory);
             }
