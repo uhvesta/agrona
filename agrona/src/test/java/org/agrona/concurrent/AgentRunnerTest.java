@@ -528,4 +528,42 @@ class AgentRunnerTest
         verify(mockErrorHandler, never()).onError(any());
         verify(mockAtomicCounter, never()).increment();
     }
+
+    @Test
+    void shouldWaitForRunnerToCloseWhenCloseIsCalledConcurrently() throws Exception
+    {
+        final CountDownLatch startLatch = new CountDownLatch(1);
+        when(mockAgent.doWork()).thenAnswer(invocation ->
+        {
+            startLatch.countDown();
+            return 0;
+        });
+        when(mockAgent.roleName()).thenReturn("concurrent-close-agent");
+
+        final Thread runnerThread = AgentRunner.startOnThread(runner);
+        startLatch.await();
+
+        final AtomicBoolean closedOnCloserOneReturn = new AtomicBoolean();
+        final AtomicBoolean closedOnCloserTwoReturn = new AtomicBoolean();
+        final Thread closerOne = new Thread(() ->
+        {
+            runner.close(5_000, null);
+            closedOnCloserOneReturn.set(runner.isClosed());
+        });
+        final Thread closerTwo = new Thread(() ->
+        {
+            runner.close(5_000, null);
+            closedOnCloserTwoReturn.set(runner.isClosed());
+        });
+
+        closerOne.start();
+        closerTwo.start();
+
+        closerOne.join();
+        closerTwo.join();
+
+        assertTrue(closedOnCloserOneReturn.get());
+        assertTrue(closedOnCloserTwoReturn.get());
+        assertFalse(runnerThread.isAlive());
+    }
 }
